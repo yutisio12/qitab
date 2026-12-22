@@ -5,71 +5,117 @@ export const useAudioStore = defineStore('audio', () => {
   const currentAyah = ref<string | null>(null)
   const isPlaying = ref(false)
   const isPlayingContinue = ref(false)
+  const isPaused = ref(false)
+  const currentTime = ref(0)
+  const duration = ref(0)
 
-  function toggle(url: string, ayahKey: string) {
-    // kalau ayat sama → STOP
-    if (currentAyah.value === ayahKey && audio.value) {
-      audio.value.pause()
-      audio.value.currentTime = 0
-      audio.value = null
-      currentAyah.value = null
-      isPlaying.value = false
-      return
-    }
-
-    // stop audio sebelumnya
+  function stop() {
     if (audio.value) {
       audio.value.pause()
       audio.value.currentTime = 0
+      audio.value = null
+    }
+    currentAyah.value = null
+    isPlaying.value = false
+    isPlayingContinue.value = false
+    isPaused.value = false
+    currentTime.value = 0
+    duration.value = 0
+  }
+
+  function attachListeners(el: HTMLAudioElement) {
+    el.ontimeupdate = () => {
+      currentTime.value = el.currentTime || 0
+    }
+    el.onloadedmetadata = () => {
+      duration.value = Number.isFinite(el.duration) ? el.duration : 0
+    }
+  }
+
+  function pause() {
+    if (audio.value) {
+      audio.value.pause()
+      isPaused.value = true
+    }
+  }
+
+  function resume() {
+    if (audio.value) {
+      audio.value.play()
+      isPaused.value = false
+    }
+  }
+
+  function toggle(url: string, ayahKey: string) {
+    if (currentAyah.value === ayahKey && audio.value && isPlaying.value) {
+      stop()
+      return
     }
 
-    audio.value = new Audio(url)
+    stop()
+
+    const el = new Audio(url)
+    attachListeners(el)
+    audio.value = el
     currentAyah.value = ayahKey
     isPlaying.value = true
+    isPaused.value = false
 
-    audio.value.play()
+    el.play()
 
-    // selesai → stop (tidak lanjut)
-    audio.value.onended = () => {
-      audio.value = null
-      currentAyah.value = null
-      isPlaying.value = false
+    el.onended = () => {
+      stop()
     }
   }
 
   function continuePlay(url: string, ayahKey: string, onNext?: () => void) {
-    // kalau ayat sama → STOP
-    if (currentAyah.value === ayahKey && audio.value) {
-      audio.value.pause()
-      audio.value.currentTime = 0
-      audio.value = null
-      currentAyah.value = null
-      isPlayingContinue.value = false
+    if (currentAyah.value === ayahKey && audio.value && isPlayingContinue.value) {
+      if (isPaused.value) {
+        resume()
+      } else {
+        pause()
+      }
       return
     }
 
-    // stop audio sebelumnya
     if (audio.value) {
       audio.value.pause()
       audio.value.currentTime = 0
     }
-    
-    audio.value = new Audio(url)
+
+    const el = new Audio(url)
+    attachListeners(el)
+    audio.value = el
     currentAyah.value = ayahKey
+    isPlaying.value = false
     isPlayingContinue.value = true
+    isPaused.value = false
+    currentTime.value = 0
+    duration.value = 0
 
-    audio.value.play()
+    el.play()
 
-    audio.value.onended = () => {
+    el.onended = () => {
       if (onNext) {
         onNext()
       } else {
-        audio.value = null
-        currentAyah.value = null
-        isPlayingContinue.value = false
+        stop()
       }
     }
   }
 
-  return { continuePlay, toggle, currentAyah, isPlaying, isPlayingContinue }
+  return {
+    audio,
+    currentAyah,
+    isPlaying,
+    isPlayingContinue,
+    isPaused,
+    currentTime,
+    duration,
+    toggle,
+    continuePlay,
+    pause,
+    resume,
+    stop,
+  }
 })

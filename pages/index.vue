@@ -1,201 +1,202 @@
 <script setup lang="ts">
-import { onMounted, ref, computed, nextTick } from 'vue'
+import { onMounted, ref, computed } from 'vue'
 
-const { lastRead, load } = useLastRead()
+const { load } = useLastRead()
+
+type FilterType = 'all' | 'Makkiyah' | 'Madaniyah' | 'juz30'
 
 const searchQuery = ref('')
+const activeFilter = ref<FilterType>('all')
 const searchInput = ref<HTMLInputElement | null>(null)
 const isMinLoading = ref(true)
 
-// soon added jadwah sholat
+const filterOptions: { value: FilterType; label: string }[] = [
+  { value: 'all', label: 'Semua' },
+  { value: 'Makkiyah', label: 'Makkiyah' },
+  { value: 'Madaniyah', label: 'Madaniyah' },
+  { value: 'juz30', label: 'Juz 30' },
+]
 
-const { data, pending, error } = useFetch('/api/surah', {
+const { data, pending, error } = useFetch<any>('/api/surah', {
   key: 'surah-list',
   lazy: true,
 })
 
-const colorMode = useColorMode()
-const isDark = computed({
-  get() { return colorMode.value === 'dark' },
-  set(v) { colorMode.preference = v ? 'dark' : 'light' }
+const surahList = computed(() => {
+  const all = data.value?.data || []
+  const q = searchQuery.value.trim().toLowerCase()
+
+  return all.filter((s: any) => {
+    const matchesFilter =
+      activeFilter.value === 'all' ||
+      (activeFilter.value === 'juz30'
+        ? s.nomor >= 78 && s.nomor <= 114
+        : s.tempatTurun?.toLowerCase() === activeFilter.value.toLowerCase())
+
+    if (!matchesFilter) return false
+    if (!q) return true
+
+    return (
+      s.namaLatin?.toLowerCase().includes(q) ||
+      s.arti?.toLowerCase().includes(q) ||
+      s.nomor?.toString().includes(q)
+    )
+  })
 })
+
+const onSearchSubmit = () => {
+  searchInput.value?.blur()
+}
 
 const scrollToTop = () => {
-  if (scrollPanelEl.value) {
-    scrollPanelEl.value.scrollTo({ top: 0, behavior: 'smooth' })
-  } else {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-}
-
-const focusSearch = () => {
-  nextTick(() => searchInput.value?.$el?.focus())
-}
-
-const toggleColorMode = () => {
-  const saved = localStorage.getItem('nuxt-color-mode')
-  colorMode.preference = (saved ?? colorMode.value) === 'dark' ? 'light' : 'dark'
-}
-
-const itemsSpeed = computed(() => [
-  {
-    label: 'Top',
-    icon: 'pi pi-arrow-up',
-    command: () => scrollToTop()
-  },
-  {
-    label: 'Search',
-    icon: 'pi pi-search',
-    command: () => focusSearch()
-  },
-  {
-    label: 'Color Mode',
-    icon: colorMode.value === 'dark' ? 'pi pi-sun' : 'pi pi-moon',
-    command: () => toggleColorMode()
-  },
-])
-
-const surahList = computed(() => {
-  if (!data.value?.data) return []
-  if (!searchQuery.value) return data.value.data
-  const q = searchQuery.value.toLowerCase()
-  return data.value.data.filter((s: any) =>
-    s.namaLatin.toLowerCase().includes(q) || s.nomor.toString().includes(q)
-  )
-})
-
-const scrollPanelEl = ref<any>(null)
-const scrollbarY = ref(0)
-
-function onScroll(event: any) {
-  const el = event.target
-  const maxScroll = el.scrollHeight - el.clientHeight
-  scrollbarY.value = maxScroll > 0 ? (el.scrollTop / maxScroll) * 100 : 0
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 onMounted(() => {
   load()
-  setTimeout(() => { isMinLoading.value = false }, 500)
+  setTimeout(() => {
+    isMinLoading.value = false
+  }, 300)
 })
 </script>
 
 <template>
-  <div class="px-4 sm:px-6 pt-28 sm:pt-32 pb-24 max-w-4xl mx-auto">
-    <!-- Hero -->
-    <div class="text-center mb-10 sm:mb-14 animate-fade-up opacity-0" style="animation-fill-mode: forwards;">
-      <span class="eyebrow mb-4 inline-flex">Al-Qur'an</span>
-      <h1 class="text-3xl sm:text-5xl lg:text-6xl font-display font-bold tracking-tight text-gray-900 dark:text-white mt-4 leading-[1.1]">
-        Daftar Surah
-      </h1>
-      <p class="text-sm sm:text-base text-gray-500 dark:text-gray-400 mt-3 max-w-md mx-auto">
-        Bacalah Al-Qur'an dengan khusyuk dan pahami maknanya
-      </p>
-
-      <!-- Search -->
-      <div class="max-w-sm mx-auto mt-6 sm:mt-8">
-        <div class="double-bezel">
-          <div class="double-bezel-inner flex items-center gap-2 px-4 py-1">
-            <svg class="w-4 h-4 text-gray-400 dark:text-gray-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
-            </svg>
-            <input
-              ref="searchInput"
-              v-model="searchQuery"
-              placeholder="Cari surah..."
-              class="w-full bg-transparent border-0 outline-none text-sm text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 py-2.5"
-            />
-            <kbd class="hidden sm:inline-flex text-[10px] font-medium text-gray-400 dark:text-gray-500 bg-gray-100 dark:bg-white/5 px-1.5 py-0.5 rounded-md">/</kbd>
-          </div>
+  <div class="w-full max-w-md sm:max-w-2xl lg:max-w-4xl mx-auto flex-1 flex flex-col">
+    <div class="flex-1 px-page-margin py-gutter-xl flex flex-col gap-gutter-xl">
+      <!-- Centered Editorial Header + Search -->
+      <section class="flex flex-col items-center text-center gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <h1 class="font-display text-display-lg-mobile sm:text-display-lg text-light-on-surface dark:text-dark-on-surface text-balance">
+            Daftar Surah Al-Qur'an
+          </h1>
+          <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty max-w-md mx-auto">
+            114 Surah lengkap dengan terjemahan Indonesia dan audio murottal.
+          </p>
         </div>
-      </div>
-    </div>
 
-    <!-- Last Read -->
-    <div class="animate-fade-up opacity-0" style="animation-delay: 150ms; animation-fill-mode: forwards;">
+        <form
+          role="search"
+          @submit.prevent="onSearchSubmit"
+          class="w-full sm:max-w-lg flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant focus-within:border-light-primary dark:focus-within:border-dark-primary transition-colors duration-state-change ease-state-change"
+        >
+          <span class="material-symbols-outlined text-title-lg text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">search</span>
+          <input
+            ref="searchInput"
+            v-model="searchQuery"
+            type="search"
+            aria-label="Cari Surah"
+            placeholder="Cari surah, nomor, atau arti..."
+            class="w-full bg-transparent border-0 p-0 font-body text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant dark:placeholder:text-dark-on-surface-variant focus:ring-0 focus:outline-none"
+          />
+          <button
+            type="submit"
+            aria-label="Cari"
+            class="inline-flex items-center justify-center text-light-primary dark:text-dark-primary shrink-0"
+          >
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+          </button>
+        </form>
+      </section>
+
+      <!-- Quick Resume Banner ("Terakhir Dibaca") -->
       <LastReadBanner />
-    </div>
 
-    <!-- Loading -->
-    <div v-if="pending || isMinLoading" class="grid grid-cols-1 gap-3 mt-4">
-      <div v-for="i in 6" :key="i" class="animate-fade-up opacity-0" :style="{ animationDelay: `${200 + i * 80}ms`, animationFillMode: 'forwards' }">
-        <div class="double-bezel">
-          <div class="double-bezel-inner p-4">
-            <div class="flex items-center gap-4">
-              <div class="w-12 h-12 rounded-2xl bg-gray-100 dark:bg-white/5 animate-pulse" />
-              <div class="flex-1 space-y-2">
-                <div class="h-4 w-32 bg-gray-100 dark:bg-white/5 rounded-lg animate-pulse" />
-                <div class="h-3 w-24 bg-gray-50 dark:bg-white/[0.03] rounded-lg animate-pulse" />
-              </div>
+      <!-- Filter Chips & Surah Grid -->
+      <section aria-label="Filter Surah" class="flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <h2 class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+            Pilih Surah
+          </h2>
+          <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+            {{ surahList.length }} Surah
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <button
+            v-for="option in filterOptions"
+            :key="option.value"
+            type="button"
+            :aria-pressed="activeFilter === option.value"
+            @click="activeFilter = option.value"
+            class="inline-flex items-center px-gutter-md py-gutter-xs rounded font-label text-label-sm transition-colors duration-state-change ease-state-change"
+            :class="
+              activeFilter === option.value
+                ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                : 'bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
+            "
+          >
+            {{ option.label }}
+          </button>
+        </div>
+
+        <!-- Loading Skeleton -->
+        <div
+          v-if="pending || isMinLoading"
+          class="grid grid-cols-2 md:grid-cols-3 gap-gutter-md"
+        >
+          <div
+            v-for="i in 6"
+            :key="i"
+            class="p-gutter-md rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-col justify-between gap-gutter-md animate-pulse"
+          >
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <div class="w-7 h-7 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high" />
+              <div class="h-5 w-16 rounded bg-light-surface-container dark:bg-dark-surface-container-high" />
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="h-4 w-24 rounded bg-light-surface-container dark:bg-dark-surface-container-high" />
+              <div class="h-3 w-28 rounded bg-light-surface-container-low dark:bg-dark-surface-container-high/60" />
             </div>
           </div>
         </div>
-      </div>
+
+        <!-- Error State -->
+        <div
+          v-else-if="error"
+          class="py-gutter-xl text-center rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-col items-center gap-gutter-sm px-gutter-lg"
+        >
+          <span class="material-symbols-outlined text-headline-md text-light-error dark:text-dark-error" aria-hidden="true">error</span>
+          <p class="font-body text-body-md text-light-error dark:text-dark-error">
+            Gagal memuat data surah.
+          </p>
+        </div>
+
+        <!-- Empty State -->
+        <p
+          v-else-if="surahList.length === 0"
+          class="py-gutter-xl text-center font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant"
+        >
+          Surah tidak ditemukan. Coba kata kunci lain seperti "Yasin" atau "18".
+        </p>
+
+        <!-- Responsive Surah Grid -->
+        <div
+          v-else
+          class="grid grid-cols-2 md:grid-cols-3 gap-gutter-md items-stretch"
+        >
+          <SurahListItem
+            v-for="surah in surahList"
+            :key="surah.nomor"
+            :surah="surah"
+          />
+        </div>
+      </section>
     </div>
 
-    <!-- Error -->
-    <div v-else-if="error" class="text-center py-20">
-      <div class="w-16 h-16 rounded-2xl bg-red-100 dark:bg-red-900/20 border border-red-200/30 dark:border-red-700/20 flex items-center justify-center mx-auto mb-4">
-        <svg class="w-6 h-6 text-red-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" /><path d="m15 9-6 6" /><path d="m9 9 6 6" />
-        </svg>
-      </div>
-      <p class="text-sm text-red-500">Gagal memuat data surah.</p>
-    </div>
-
-    <!-- Empty -->
-    <div v-else-if="!surahList || surahList.length === 0" class="text-center py-20">
-      <div class="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-white/5 border border-gray-200/30 dark:border-white/10 flex items-center justify-center mx-auto mb-4">
-        <svg class="w-6 h-6 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
-        </svg>
-      </div>
-      <p class="text-sm text-gray-500 dark:text-gray-400">
-        <template v-if="searchQuery">Surah tidak ditemukan.</template>
-        <template v-else>Memuat Surah ...</template>
+    <!-- Footer with Scroll-to-Top -->
+    <footer class="px-page-margin py-gutter-xl border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-gutter-md">
+      <p class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        Qitab · Mushaf Digital Indonesia
       </p>
-    </div>
-
-    <!-- Surah List -->
-    <div v-else>
-      <div
-        ref="scrollPanelEl"
-        @scroll="onScroll"
-        class="space-y-2 sm:space-y-3 max-h-[65vh] overflow-y-auto pr-1 scrollbar-thin"
+      <button
+        type="button"
+        @click="scrollToTop"
+        aria-label="Kembali ke atas"
+        class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high transition-colors duration-state-change ease-state-change"
       >
-        <SurahListItem
-          v-for="(surah, index) in surahList"
-          :key="surah.nomor"
-          :surah="surah"
-          class="animate-fade-up opacity-0"
-          :style="{ animationDelay: `${200 + index * 60}ms`, animationFillMode: 'forwards' }"
-        />
-      </div>
-
-      <!-- SpeedDial -->
-      <SpeedDial
-        :model="itemsSpeed"
-        :radius="100"
-        type="quarter-circle"
-        direction="up-left"
-        :style="{ position: 'fixed', right: '1.5rem', bottom: '1.5rem' }"
-        :buttonProps="{ severity: 'help', rounded: true }"
-      />
-    </div>
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">arrow_upward</span>
+      </button>
+    </footer>
   </div>
 </template>
-
-<style scoped>
-.scrollbar-thin::-webkit-scrollbar {
-  width: 3px;
-}
-.scrollbar-thin::-webkit-scrollbar-track {
-  background: transparent;
-}
-.scrollbar-thin::-webkit-scrollbar-thumb {
-  background: rgba(168, 85, 247, 0.2);
-  border-radius: 999px;
-}
-.scrollbar-thin::-webkit-scrollbar-thumb:hover {
-  background: rgba(168, 85, 247, 0.4);
-}
-</style>
