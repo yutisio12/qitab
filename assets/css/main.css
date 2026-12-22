@@ -45,28 +45,3 @@ body {
   text-align: right;
   unicode-bidi: plaintext;
 }
-
-/* Temporary compatibility bridge for components not yet migrated */
-.glass-pill {
-  @apply bg-light-surface dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant;
-}
-
-.glass-overlay {
-  @apply bg-light-surface dark:bg-dark-surface;
-}
-
-.double-bezel {
-  @apply rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container;
-}
-
-.double-bezel-inner {
-  @apply rounded-md;
-}
-
-.eyebrow {
-  @apply inline-flex items-center rounded-full px-3 py-1 font-label text-label-sm text-light-primary dark:text-dark-primary bg-light-surface-container dark:bg-dark-surface-container-high;
-}
-
-.noise-overlay {
-  display: none;
-}
