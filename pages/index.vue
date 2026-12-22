@@ -12,8 +12,8 @@ const isMinLoading = ref(true)
 
 const filterOptions: { value: FilterType; label: string }[] = [
   { value: 'all', label: 'Semua' },
-  { value: 'Makkiyah', label: 'Makkiyah' },
-  { value: 'Madaniyah', label: 'Madaniyah' },
+  // { value: 'Makkiyah', label: 'Makkiyah' },
+  // { value: 'Madaniyah', label: 'Madaniyah' },
   { value: 'juz30', label: 'Juz 30' },
 ]
 
