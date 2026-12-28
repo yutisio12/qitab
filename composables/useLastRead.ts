@@ -1,9 +1,13 @@
 import { ref } from 'vue'
 
-type LastRead = {
+export type LastRead = {
   surahId: number
   surahName: string
   ayat: number
+  surahArab?: string
+  arti?: string
+  tempatTurun?: string
+  jumlahAyat?: number
 }
 
 const lastRead = ref<LastRead | null>(null)
@@ -13,7 +17,11 @@ export function useLastRead() {
     if (process.client) {
       const saved = localStorage.getItem('lastRead')
       if (saved) {
-        lastRead.value = JSON.parse(saved)
+        try {
+          lastRead.value = JSON.parse(saved)
+        } catch {
+          lastRead.value = null
+        }
       }
     }
   }
@@ -29,6 +37,6 @@ export function useLastRead() {
   return {
     lastRead,
     load,
-    save
+    save,
   }
 }

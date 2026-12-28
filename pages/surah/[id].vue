@@ -1,317 +1,429 @@
 <script setup lang="ts">
-  definePageMeta({
-    keepalive: true
+import { computed, ref, nextTick, onMounted } from 'vue'
+import { useAudioStore } from '~/stores/audio'
+import { useConfirm } from 'primevue/useconfirm'
+import { useToast } from 'primevue/usetoast'
+
+const confirm = useConfirm()
+const toast = useToast()
+const route = useRoute()
+const surahId = computed(() => parseInt(route.params.id as string, 10))
+
+interface Ayat {
+  nomorAyat: number
+  teksArab: string
+  teksLatin: string
+  teksIndonesia: string
+  audio: Record<string, string>
+}
+
+interface SurahData {
+  nomor: number
+  nama: string
+  namaLatin: string
+  arti: string
+  tempatTurun: string
+  jumlahAyat: number
+  ayat: Ayat[]
+}
+
+interface SurahResponse {
+  data: SurahData
+}
+
+const { data, pending, error } = useFetch<SurahResponse>(() => `/api/surah/${surahId.value}`, {
+  key: `surah-${route.params.id}`,
+  server: false,
+  lazy: true,
+})
+
+const prevId = computed(() => (surahId.value > 1 ? surahId.value - 1 : null))
+const nextId = computed(() => (surahId.value < 114 ? surahId.value + 1 : null))
+
+const { data: surahPrev } = useFetch<SurahResponse>(() => `/api/surah/${prevId.value}`, {
+  key: `surah-prev-${route.params.id}`,
+  server: false,
+  lazy: true,
+  immediate: !!prevId.value,
+})
+
+const { data: surahNext } = useFetch<SurahResponse>(() => `/api/surah/${nextId.value}`, {
+  key: `surah-next-${route.params.id}`,
+  server: false,
+  lazy: true,
+  immediate: !!nextId.value,
+})
+
+const surahData = computed(() => data.value?.data || null)
+const { save, load, lastRead } = useLastRead()
+const audioStore = useAudioStore()
+
+const colorMode = useColorMode()
+const isDark = computed(() => colorMode.value === 'dark')
+const toggleColorMode = () => {
+  colorMode.preference = isDark.value ? 'light' : 'dark'
+}
+
+const showLatin = ref(true)
+
+const isBookmarked = (nomorAyat: number) =>
+  lastRead.value?.surahId === surahId.value && lastRead.value?.ayat === nomorAyat
+
+const isSurahPlaying = computed(
+  () =>
+    audioStore.isPlayingContinue &&
+    !audioStore.isPaused &&
+    Boolean(audioStore.currentAyah?.startsWith(`${surahId.value}-`)),
+)
+
+const isSurahPaused = computed(
+  () =>
+    audioStore.isPlayingContinue &&
+    audioStore.isPaused &&
+    Boolean(audioStore.currentAyah?.startsWith(`${surahId.value}-`)),
+)
+
+const isAyahActive = (nomorAyat: number) =>
+  audioStore.currentAyah === `${surahId.value}-${nomorAyat}` &&
+  (audioStore.isPlaying || audioStore.isPlayingContinue)
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00'
+  const mins = Math.floor(seconds / 60)
+  const secs = Math.floor(seconds % 60)
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+}
+
+const audioTimestamp = computed(
+  () => `${formatTime(audioStore.currentTime)} / ${formatTime(audioStore.duration)}`,
+)
+
+function playContinuous(index: number) {
+  const ayat = surahData.value?.ayat[index]
+  if (!ayat) return
+  const audioUrl = ayat.audio?.['05'] || Object.values(ayat.audio || {})[0]
+  if (!audioUrl) return
+
+  const target = document.getElementById(`ayat-${ayat.nomorAyat}`)
+  if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+
+  audioStore.continuePlay(audioUrl, `${surahId.value}-${ayat.nomorAyat}`, () => {
+    if (surahData.value && index + 1 < surahData.value.ayat.length) {
+      playContinuous(index + 1)
+    }
   })
-  import { computed, ref, nextTick } from 'vue'
-  import { useAudioStore } from '~/stores/audio'
-  import { useRouter } from 'vue-router'
-  
-  import { useConfirm } from "primevue/useconfirm";
-  import { useToast } from "primevue/usetoast";
-  const confirm = useConfirm();
-  const toast = useToast();
-  const router = useRouter()
+}
 
-
-
-  interface Ayat {
-    nomorAyat: number
-    teksArab: string
-    teksLatin: string
-    teksIndonesia: string,
-    audio: any
+function toggleSurahMurottal() {
+  if (!surahData.value?.ayat?.length) return
+  if (isSurahPlaying.value) {
+    audioStore.pause()
+  } else if (isSurahPaused.value) {
+    audioStore.resume()
+  } else {
+    playContinuous(0)
   }
+}
 
-  interface SurahData {
-    nomor: number
-    namaLatin: string
-    arti: string
-    jumlahAyat: number
-    ayat: Ayat[]
-  }
+function playSingleAyah(ayat: Ayat) {
+  const audioUrl = ayat.audio?.['05'] || Object.values(ayat.audio || {})[0]
+  if (!audioUrl) return
+  audioStore.toggle(audioUrl, `${surahId.value}-${ayat.nomorAyat}`)
+}
 
-  interface SurahResponse {
-    data: SurahData
-  }
-
-  const route = useRoute()
-  const surahId = parseInt(route.params.id as string)
-  
-  const { data, pending, error } = useFetch<SurahResponse>(
-    `/api/surah/${surahId}`, {
-      key: `surah-${surahId}`,
-      server: false,
-      lazy: true,
+function saveLastRead(ayat: Ayat) {
+  if (!surahData.value) return
+  confirm.require({
+    message: `Tandai ${surahData.value.namaLatin} ayat ${ayat.nomorAyat} sebagai terakhir dibaca?`,
+    header: 'Tandai Terakhir Dibaca',
+    icon: 'pi pi-bookmark',
+    acceptLabel: 'Simpan',
+    rejectLabel: 'Batal',
+    accept: () => {
+      if (!surahData.value) return
+      save({
+        surahId: surahData.value.nomor,
+        surahName: surahData.value.namaLatin,
+        ayat: ayat.nomorAyat,
+        surahArab: surahData.value.nama,
+        arti: surahData.value.arti,
+        tempatTurun: surahData.value.tempatTurun,
+        jumlahAyat: surahData.value.jumlahAyat,
+      })
+      toast.add({
+        severity: 'success',
+        summary: 'Tersimpan',
+        detail: `${surahData.value.namaLatin} ayat ${ayat.nomorAyat} ditandai`,
+        life: 3000,
+      })
     },
-  )
+  })
+}
 
-  const { data:surahNext, pending:pendingNext, error:errorNext } = useFetch<SurahResponse>(
-    `/api/surah/${surahId + 1}`, {
-      key: `surah-${surahId + 1}`,
-      server: false,
-      lazy: true,
-    },
-  )
-
-  const { data:surahPrev, pending:pendingPrev, error:errorPrev } = useFetch<SurahResponse>(
-    `/api/surah/${surahId - 1}`, {
-      key: `surah-${surahId - 1}`,
-      server: false,
-      lazy: true,
-    },
-  )
-  
-  const surahData = computed(() => data.value?.data || null)
-  const { save, load, lastRead } = useLastRead()
-  const ayatRefs = ref<Record<number, any>>({})
+onMounted(async () => {
   load()
-  
-  function saveLastRead(ayat: { nomorAyat: number }) {
+  const hashAyat = route.hash?.startsWith('#ayat-')
+    ? parseInt(route.hash.replace('#ayat-', ''), 10)
+    : null
+  const targetAyat =
+    hashAyat ||
+    (lastRead.value?.surahId === surahId.value ? lastRead.value.ayat : null)
 
-    confirm.require({
-        message: ' Simpan sebagai terakhir dibaca?',
-        header: 'Tandai',
-        icon: 'pi pi-bookmark',
-        acceptLabel: 'Simpan',
-        rejectLabel: 'Batal',
-        accept: () => {
-            const payload = {
-              surahId: data.value.data.nomor,
-              surahName: data.value.data.namaLatin,
-              ayat: ayat.nomorAyat
-            }
-            save(payload)
-            toast.add({ summary: 'Tersimpan', detail: 'Tandai berhasil disimpan', life: 3000 });
-        },
-        reject: () => {
-            // toast.add({ summary: 'Dibatalkan', detail: 'Tandai dibatalkan', life: 3000 });
-        }
-    });
-  }
-
-  onMounted(async () => {
-    if (
-      !lastRead.value ||
-      lastRead.value.surahId != surahId ||
-      !lastRead.value.ayat
-    ) return
-
-    await nextTick()
-    
-    // Memberikan waktu ekstra untuk ScrollPanel merender kontennya
-    setTimeout(() => {
-      const target = document.getElementById(`ayat-${lastRead.value.ayat}`)
-      if (target) {
-        target.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center'
-        })
-      }
-    }, 300)
-  })
-
-  const audioStore = useAudioStore()
-
-  function playContinuous(index: number) {
-    const ayat = surahData.value.ayat[index]
-    if (!ayat) return
-
-    // Scroll into view
-    const target = document.getElementById(`ayat-${ayat.nomorAyat}`)
+  if (!targetAyat) return
+  await nextTick()
+  setTimeout(() => {
+    const target = document.getElementById(`ayat-${targetAyat}`)
     if (target) {
-      target.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center'
-      })
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
-
-    audioStore.continuePlay(
-      ayat.audio['05'], 
-      `${surahId}-${ayat.nomorAyat}`,
-      () => {
-        if (index + 1 < surahData.value.ayat.length) {
-          playContinuous(index + 1)
-        }
-      }
-    )
-  }
-
-  function goBack() {
-    router.push('/')
-  }
-
-  function goNext() {
-    router.push(`/surah/${surahId + 1}`)
-  }
-
-  function goPrev() {
-    router.push(`/surah/${surahId - 1}`)
-  }
-
-  const searchQuery = ref(null)
-  const scrollPanel = ref(null)
-  // watch(searchQuery, async (val) => {
-  //   if (!val) return
-  //   if(val < 1 || val > surahData.value.jumlahAyat) return
-    
-  //   await nextTick()
-  //   const container = scrollPanel.value.$el.querySelector('.p-scrollpanel-content')
-  //   const target = container.querySelector(`#ayat-${val}`)
-  //   if(target){
-  //     container.scrollTo({
-  //       top: target.offsetTop,
-  //       behavior: 'smooth'
-  //     })
-  //   }
-  // })
-
-  const jumpToSurah = async (event) => {
-    const val = event.value
-    if (!val) return
-    if(val < 1 || val > surahData.value.jumlahAyat) return
-    
-    await nextTick()
-    const container = scrollPanel.value.$el.querySelector('.p-scrollpanel-content')
-    const target = container.querySelector(`#ayat-${val}`)
-    if(target){
-      container.scrollTo({
-        top: target.offsetTop,
-        behavior: 'smooth'
-      })
-    }
-  }
-
+  }, 400)
+})
 </script>
 
 <template>
-  <div class="p-6 max-w-3xl mx-auto" style="overflow: hidden !important;">
+  <div class="min-h-[100dvh] flex flex-col bg-light-surface dark:bg-dark-surface">
+    <!-- Contextual Reader Header -->
+    <header class="sticky top-0 z-20 bg-light-surface dark:bg-dark-surface border-b border-light-outline-variant dark:border-dark-outline-variant">
+      <div class="w-full max-w-md sm:max-w-2xl lg:max-w-3xl mx-auto px-page-margin py-gutter-md flex items-center justify-between gap-gutter-sm">
+        <NuxtLink
+          to="/"
+          class="inline-flex items-center gap-gutter-xs font-label text-label-lg text-light-primary dark:text-dark-primary hover:text-light-primary-container transition-colors duration-state-change ease-state-change shrink-0"
+        >
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">arrow_back</span>
+          <span>Daftar Surah</span>
+        </NuxtLink>
 
-    <button class="bg-gray-500 text-white px-2 py-1 rounded" @click="goBack">
-      <i class="pi pi-list"></i>
-    </button>
-    <button v-if="surahPrev" class="bg-purple-700 text-white px-2 py-1 rounded ml-2" @click="goPrev">
-      {{ surahPrev?.data?.namaLatin }} <i class="pi pi-backward"></i>
-    </button>
-    <button v-if="surahNext" class="bg-purple-700 text-white px-2 py-1 rounded ml-2" @click="goNext">
-      <i class="pi pi-forward"></i> {{ surahNext?.data?.namaLatin }}
-    </button>
+        <span class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">
+          <template v-if="surahData">{{ surahData.nomor }}. {{ surahData.namaLatin }}</template>
+          <template v-else>Surah {{ surahId }}</template>
+        </span>
 
-    <div v-if="pending && !surahData" class="mt-6">
-      <Skeleton width="60%" height="2.5rem" class="mb-4"></Skeleton>
-      <Skeleton width="40%" height="1.5rem" class="mb-8"></Skeleton>
-      
-      <div v-for="i in 3" :key="i" class="mb-8">
-        <Skeleton width="100%" height="10rem" class="rounded-lg"></Skeleton>
+        <button
+          type="button"
+          @click="toggleColorMode"
+          aria-label="Ganti tema gelap atau terang"
+          class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high transition-colors duration-state-change ease-state-change shrink-0"
+        >
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">
+            {{ isDark ? 'light_mode' : 'dark_mode' }}
+          </span>
+        </button>
       </div>
-    </div>
+    </header>
 
-    <div v-else-if="error" class="mt-6 text-red-600">
-      Gagal memuat surah
-    </div>
-
-    <div v-else class="mt-6">
-
-      <div class="grid grid-cols-[1fr_auto] gap-2 md:gap-4 mt-3 items-center">
-        <div class="min-w-0">
-          <h1 class="text-3xl md:text-3xl font-bold dark:text-white truncate">
-            {{ surahData.namaLatin }}
-          </h1>
-
-          <p class=" md:text-sm text-gray-600 dark:text-gray-400 mt-1 truncate">
-            {{ surahData.arti }} • {{ surahData.jumlahAyat }} ayat
-          </p>
+    <!-- Main Reader Content -->
+    <div class="flex-1 w-full max-w-md sm:max-w-2xl lg:max-w-3xl mx-auto px-page-margin py-gutter-xl pb-24 flex flex-col gap-gutter-xl">
+      <!-- Loading Skeleton -->
+      <div v-if="pending && !surahData" class="flex flex-col gap-gutter-xl animate-pulse">
+        <div class="p-gutter-lg rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col items-center gap-gutter-md">
+          <div class="h-8 w-36 rounded bg-light-surface-container dark:bg-dark-surface-container-high" />
+          <div class="h-6 w-48 rounded bg-light-surface-container dark:bg-dark-surface-container-high" />
+          <div class="h-4 w-40 rounded bg-light-surface-container dark:bg-dark-surface-container-high" />
+          <div class="flex gap-gutter-sm">
+            <div class="h-10 w-36 rounded bg-light-surface-container dark:bg-dark-surface-container-high" />
+            <div class="h-10 w-28 rounded bg-light-surface-container dark:bg-dark-surface-container-high" />
+          </div>
         </div>
-        <div class="flex justify-end">
-          <IconField class="w-[130px] md:w-64">
-            <InputIcon class="pi pi-search" />
-            <InputNumber 
-              v-model="searchQuery"
-              @input="jumpToSurah"
-              placeholder="   Ayat"
-              inputmode="numeric"
-              :min="1"
-              :max="surahData.jumlahAyat"
-              class="w-full"
-              inputClass="w-full border border-gray-200 dark:border-gray-700 dark:bg-gray-800 dark:text-white focus:border-primary rounded-xl text-sm md:text-base" />
-          </IconField>
+        <div class="flex flex-col gap-gutter-md">
+          <div
+            v-for="i in 3"
+            :key="i"
+            class="h-40 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant"
+          />
         </div>
       </div>
-      
-      <Divider />
-      <div class="mt-8 space-y-8" >
-        
-        <ScrollPanel ref="scrollPanel" class="shadow-md" style="width: 100%; height: 70vh; padding: 15px;">
-          <Fieldset 
-            v-for="(ayat, index) in surahData.ayat"
-            :key="ayat.nomorAyat"
-            :ref="el => { if (el) ayatRefs[ayat.nomorAyat] = el }"
-            :id="`ayat-${ayat.nomorAyat}`"
-            class="border-b dark:border-gray-700 pb-6 hover:bg-gray-50 dark:hover:bg-gray-800/50"
-            :class="{
-              'bg-purple-100 dark:bg-purple-950/30': lastRead?.surahId == surahId
-              && lastRead?.ayat === ayat.nomorAyat
-            }"
-            :legend="`Ayat ${ayat.nomorAyat}`"
+
+      <!-- Error State -->
+      <div
+        v-else-if="error"
+        class="py-gutter-xl text-center rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant flex flex-col items-center gap-gutter-sm px-gutter-lg"
+      >
+        <span class="material-symbols-outlined text-headline-md text-light-error dark:text-dark-error" aria-hidden="true">error</span>
+        <p class="font-body text-body-md text-light-error dark:text-dark-error">
+          Gagal memuat surah.
+        </p>
+      </div>
+
+      <!-- Loaded Content -->
+      <template v-else-if="surahData">
+        <!-- Surah Title & Controls Banner -->
+        <section class="p-gutter-lg rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col items-center text-center gap-gutter-md">
+          <span
+            dir="rtl"
+            lang="ar"
+            class="arabic-quran text-arabic-lg text-light-primary dark:text-dark-primary"
           >
-            <!-- START CONTENT -->
-            <div class="flex flex-wrap justify-between items-center gap-4 mt-3">
-              <div>
-                <div class="text-sm text-gray-500 mb-2">
-                </div>
-              </div>
-              <div class="flex gap-2">
-                <button class="bg-green-500 text-white px-3 py-2 rounded-lg"
-                  @click="playContinuous(index)"
+            سورة {{ surahData.nama }}
+          </span>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+              {{ surahData.namaLatin }}
+            </h1>
+            <p class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+              {{ surahData.arti }} · {{ surahData.tempatTurun }} · {{ surahData.jumlahAyat }} Ayat
+            </p>
+          </div>
+
+          <div class="w-full flex flex-wrap items-center justify-center gap-gutter-sm pt-gutter-xs">
+            <button
+              type="button"
+              @click="toggleSurahMurottal"
+              class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg hover:bg-light-primary-container dark:hover:opacity-90 transition-colors duration-state-change ease-state-change"
+            >
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">
+                {{ isSurahPlaying ? 'pause' : 'play_arrow' }}
+              </span>
+              <span>{{ isSurahPlaying ? 'Jeda Murottal' : 'Putar Murottal' }}</span>
+            </button>
+
+            <button
+              type="button"
+              :aria-pressed="showLatin"
+              @click="showLatin = !showLatin"
+              class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant hover:bg-light-surface-container-high font-label text-label-lg transition-colors duration-state-change ease-state-change"
+            >
+              <span>{{ showLatin ? 'Latin: Aktif' : 'Latin: Sembunyi' }}</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Ayah List -->
+        <section aria-label="Daftar Ayat" class="flex flex-col gap-gutter-md">
+          <article
+            v-for="ayat in surahData.ayat"
+            :key="ayat.nomorAyat"
+            :id="`ayat-${ayat.nomorAyat}`"
+            class="p-gutter-lg rounded-md border flex flex-col gap-gutter-md transition-colors duration-state-change ease-state-change"
+            :class="
+              isBookmarked(ayat.nomorAyat)
+                ? 'bg-light-surface-container-low dark:bg-dark-surface-container-low border-light-primary dark:border-dark-primary'
+                : 'bg-light-surface-container-lowest dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant'
+            "
+          >
+            <header class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span
+                  class="inline-flex items-center justify-center w-8 h-8 rounded-full font-label text-label-sm tabular-nums shrink-0"
+                  :class="
+                    isBookmarked(ayat.nomorAyat)
+                      ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+                      : 'bg-light-surface-container dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary'
+                  "
                 >
-                  <i :class="`pi pi-${audioStore.isPlayingContinue && audioStore.currentAyah === `${surahId}-${ayat.nomorAyat}` ? 'pause' : 'angle-double-right'}`"></i>
+                  {{ ayat.nomorAyat }}
+                </span>
+                <span
+                  v-if="isBookmarked(ayat.nomorAyat)"
+                  class="font-label text-label-sm text-light-primary dark:text-dark-primary"
+                >
+                  Terakhir Dibaca
+                </span>
+              </div>
+
+              <div class="flex items-center gap-gutter-xs">
+                <button
+                  type="button"
+                  :aria-label="`Putar ayat ${ayat.nomorAyat}`"
+                  @click="playSingleAyah(ayat)"
+                  class="inline-flex items-center justify-center w-9 h-9 rounded-full transition-colors duration-state-change ease-state-change"
+                  :class="
+                    isAyahActive(ayat.nomorAyat)
+                      ? 'text-light-primary dark:text-dark-primary bg-light-surface-container dark:bg-dark-surface-container-high'
+                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
+                  "
+                >
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">
+                    {{ isAyahActive(ayat.nomorAyat) && !audioStore.isPaused ? 'pause' : 'volume_up' }}
+                  </span>
                 </button>
 
-                <button class="bg-blue-500 text-white px-3 py-2 rounded-lg"
-                  @click="audioStore.toggle(ayat.audio['05'], `${surahId}-${ayat.nomorAyat}`)"
-                >
-                  <i :class="`pi pi-${audioStore.isPlaying && audioStore.currentAyah === `${surahId}-${ayat.nomorAyat}` ? 'pause' : 'play'}`"></i>
-                </button>
-                <button class="bg-purple-500 text-white px-3 py-2 rounded-lg"
+                <button
+                  type="button"
+                  :aria-label="
+                    isBookmarked(ayat.nomorAyat)
+                      ? `Hapus tanda ayat ${ayat.nomorAyat}`
+                      : `Tandai ayat ${ayat.nomorAyat}`
+                  "
                   @click="saveLastRead(ayat)"
+                  class="inline-flex items-center justify-center w-9 h-9 rounded-full transition-colors duration-state-change ease-state-change"
+                  :class="
+                    isBookmarked(ayat.nomorAyat)
+                      ? 'text-light-secondary dark:text-dark-secondary hover:bg-light-surface-container dark:hover:bg-dark-surface-container-high'
+                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high'
+                  "
                 >
-                  <i class="pi pi-thumbtack"></i>
+                  <span
+                    class="material-symbols-outlined text-title-md"
+                    :style="isBookmarked(ayat.nomorAyat) ? { fontVariationSettings: `'FILL' 1` } : undefined"
+                    aria-hidden="true"
+                  >
+                    {{ isBookmarked(ayat.nomorAyat) ? 'bookmark' : 'bookmark_border' }}
+                  </span>
                 </button>
               </div>
-            </div>
+            </header>
 
-            <p class="text-3xl leading-loose mt-6 mb-6 text-right arabic-quran" style="font-size: 38px !important;">
+            <!-- Arabic Text (Local Misbah Font) -->
+            <p
+              dir="rtl"
+              lang="ar"
+              class="arabic-quran text-arabic-lg text-light-on-surface dark:text-dark-on-surface text-right leading-[2.2]"
+            >
               {{ ayat.teksArab }}
             </p>
 
-            <div class="mt-3">
-              <div>
-                <p class="mt-3 italic text-gray-700 dark:text-gray-300">
-                  {{ ayat.teksLatin }}
-                </p>
-              </div>
-            </div>
-
-            <Panel header="Artinya" class="mt-3 mb-1" toggleable collapsed>
-              <p class="m-0">
+            <!-- Latin & Indonesian Translation -->
+            <div class="flex flex-col gap-gutter-xs">
+              <p
+                v-show="showLatin"
+                class="font-body text-body-md text-light-primary dark:text-dark-primary"
+              >
+                {{ ayat.teksLatin }}
+              </p>
+              <p
+                class="font-body text-body-md text-pretty"
+                :class="
+                  isBookmarked(ayat.nomorAyat)
+                    ? 'text-light-on-surface dark:text-dark-on-surface'
+                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                "
+              >
                 {{ ayat.teksIndonesia }}
               </p>
-            </Panel>
-          
-            <span 
-              v-if="lastRead?.surahId == surahId && lastRead?.ayat === ayat.nomorAyat"
-              class="ml-2 text-xs bg-purple-400 dark:bg-purple-600 px-2 py-1 rounded text-white"
-              style="background-color: #a855f7 !important;"
-            >
-              Last Read
-            </span>
-            <!-- END CONTENT -->
-          </Fieldset>
-        </ScrollPanel>
-
-
-        
-        <!-- </div> -->
-      </div>
+            </div>
+          </article>
+        </section>
+      </template>
     </div>
+
+    <!-- Sticky Bottom Surah Navigation & Audio Dock -->
+    <footer class="sticky bottom-0 z-20 bg-light-surface-container-lowest dark:bg-dark-surface-container border-t border-light-outline-variant dark:border-dark-outline-variant">
+      <div class="w-full max-w-md sm:max-w-2xl lg:max-w-3xl mx-auto px-page-margin py-gutter-md flex items-center justify-between gap-gutter-md">
+        <NuxtLink
+          v-if="prevId"
+          :to="`/surah/${prevId}`"
+          class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-dark-primary transition-colors duration-state-change ease-state-change min-w-0"
+        >
+          <span class="material-symbols-outlined text-title-md shrink-0" aria-hidden="true">chevron_left</span>
+          <span class="truncate">{{ surahPrev?.data?.namaLatin || `Surah ${prevId}` }}</span>
+        </NuxtLink>
+        <span v-else class="w-16" aria-hidden="true" />
+
+        <span class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums shrink-0">
+          Mishary · {{ audioTimestamp }}
+        </span>
+
+        <NuxtLink
+          v-if="nextId"
+          :to="`/surah/${nextId}`"
+          class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-light-primary dark:text-dark-primary hover:text-light-primary-container transition-colors duration-state-change ease-state-change min-w-0"
+        >
+          <span class="truncate">{{ surahNext?.data?.namaLatin || `Surah ${nextId}` }}</span>
+          <span class="material-symbols-outlined text-title-md shrink-0" aria-hidden="true">chevron_right</span>
+        </NuxtLink>
+        <span v-else class="w-16" aria-hidden="true" />
+      </div>
+    </footer>
   </div>
 </template>

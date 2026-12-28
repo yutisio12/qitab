@@ -1,22 +1,47 @@
 @font-face {
-  font-family: 'Amiri Quran';
-  /* src: url('/fonts/AmiriQuran-Regular.ttf') format('truetype'); */
-  /* src: url('/fonts/kfgqpc.otf') format('truetype'); */
+  font-family: 'Misbah';
   src: url('/fonts/misbah.ttf') format('truetype');
   font-weight: normal;
   font-style: normal;
+  font-display: swap;
 }
 
+@font-face {
+  font-family: 'Amiri Quran';
+  src: url('/fonts/misbah.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+html {
+  scroll-behavior: smooth;
+}
 
 body {
-  @apply bg-white dark:bg-gray-900 transition-colors duration-300;
+  @apply font-body bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface antialiased;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+::selection {
+  @apply bg-light-primary/15 text-light-primary dark:bg-dark-primary/20 dark:text-dark-primary;
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
 }
 
 .arabic-quran {
-  font-family: 'Amiri Quran', serif;
+  font-family: 'Misbah', 'Amiri Quran', serif;
   direction: rtl;
   text-align: right;
   unicode-bidi: plaintext;
-  line-height: 2.1;
-  font-size: 1.4rem;
 }
