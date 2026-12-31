@@ -152,7 +152,7 @@ function saveLastRead(ayat: Ayat) {
       })
       toast.add({
         severity: 'success',
-        summary: 'Tersimpan',
+        summary: 'Tersimpan!',
         detail: `${surahData.value.namaLatin} ayat ${ayat.nomorAyat} ditandai`,
         life: 3000,
       })
